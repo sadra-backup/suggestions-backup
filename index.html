@@ -934,10 +934,12 @@ html:not([data-theme="dark"]) .site-header { border-bottom-color: var(--color-go
         </a>
         <div class="view-counter">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
           </svg>
-          <span>بازدید از این نظرسنجی: <strong id="view-count">—</strong> نفر</span>
+          <span>تعداد شرکت‌کنندگان در نظرسنجی: <strong id="response-count">—</strong> نفر</span>
         </div>
       </div>
     </div>
@@ -960,61 +962,36 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /* ============================================================
-     VIEW COUNTER — global, backed by Supabase
-     - First load in a browser session: atomic increment via RPC,
-       then display the returned total.
-     - Subsequent loads in the same session: read the current
-       total from `survey_views` without incrementing.
-     - No Supabase / network error: display "—" instead of a lie.
+     RESPONSE COUNTER — real number of submitted surveys
+     Calls the SECURITY DEFINER RPC `get_survey_response_count()`,
+     which returns count(*) from survey_responses without exposing
+     any individual rows to the browser.
      ============================================================ */
-  const viewDisplay = document.getElementById('view-count');
+  const responseCountEl = document.getElementById('response-count');
 
-  function renderViewCount(n) {
-    if (!viewDisplay) return;
-    const num = typeof n === 'string' ? Number(n) : n;
+  function renderCount(value) {
+    if (!responseCountEl) return;
+    const num = typeof value === 'string' ? Number(value) : value;
     if (Number.isFinite(num)) {
-      viewDisplay.textContent = new Intl.NumberFormat('fa-IR').format(num);
+      responseCountEl.textContent = new Intl.NumberFormat('fa-IR').format(num);
     } else {
-      viewDisplay.textContent = '—';
+      responseCountEl.textContent = '—';
     }
   }
 
-  async function loadViewCount() {
-    if (!supabase) {
-      if (viewDisplay) viewDisplay.textContent = '—';
-      return;
-    }
-
-    const SESSION_KEY = 'sadra_survey_counted';
-
+  async function refreshResponseCount() {
+    if (!supabase) { renderCount(null); return; }
     try {
-      let total;
-
-      if (!sessionStorage.getItem(SESSION_KEY)) {
-        // First view this session → increment atomically and get new total
-        const { data, error } = await supabase.rpc('increment_survey_views');
-        if (error) throw error;
-        total = data;
-        sessionStorage.setItem(SESSION_KEY, 'true');
-      } else {
-        // Already counted this session → just read the total
-        const { data, error } = await supabase
-          .from('survey_views')
-          .select('count')
-          .eq('id', 1)
-          .single();
-        if (error) throw error;
-        total = data?.count;
-      }
-
-      renderViewCount(total);
+      const { data, error } = await supabase.rpc('get_survey_response_count');
+      if (error) throw error;
+      renderCount(data);
     } catch (err) {
-      console.error('View counter failed:', err);
-      if (viewDisplay) viewDisplay.textContent = '—';
+      console.error('Response count failed:', err);
+      renderCount(null);
     }
   }
 
-  loadViewCount();
+  refreshResponseCount();
 
   /* ============================================================
      SURVEY LOGIC
@@ -1083,6 +1060,9 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       console.log('Demo Mode: Supabase not configured.', surveyData);
     }
+
+    // This user just became a participant — refresh the footer number.
+    refreshResponseCount();
 
     form.style.display = 'none';
     progressContainer.style.display = 'none';
